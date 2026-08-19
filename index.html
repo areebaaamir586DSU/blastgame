@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ball Blast: Cannon Shooter</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; }
+canvas { display: block; border-radius: 8px; box-shadow: 0 0 40px rgba(0,200,255,0.2); cursor: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width = 420;
+const H = canvas.height = 700;
+
+const COLORS = {
+  bg: '#0f0f23',
+  ground: '#1a1a3e',
+  cannonBody: '#4a9eff',
+  cannonBarrel: '#7ec8ff',
+  bullet: '#ffeb3b',
+  bulletGlow: 'rgba(255,235,59,0.3)',
+  coin: '#ffd700',
+  coinGlow: 'rgba(255,215,0,0.4)',
+  text: '#ffffff',
+  textShadow: 'rgba(0,0,0,0.5)',
+  uiBg: 'rgba(0,0,0,0.6)',
+  upgradeBg: 'rgba(15,15,35,0.95)',
+  upgradeBtn: '#4a9eff',
+  upgradeBtnHover: '#6ab4ff',
+  upgradeBtnDisabled: '#555',
+};
+
+const BALL_TYPES = [
+  { base: '#ff6b6b', top: '#ff4444', glow: 'rgba(255,107,107,0.3)', name: 'red' },
+  { base: '#ffd93d', top: '#ffcc00', glow: 'rgba(255,217,61,0.3)', name: 'yellow' },
+  { base: '#6bcb77', top: '#4caf50', glow: 'rgba(107,203,119,0.3)', name: 'green' },
+  { base: '#4d96ff', top: '#2196f3', glow: 'rgba(77,150,255,0.3)', name: 'blue' },
+  { base: '#9b59b6', top: '#8e44ad', glow: 'rgba(155,89,182,0.3)', name: 'purple' },
+  { base: '#ff8c42', top: '#ff6600', glow: 'rgba(255,140,66,0.3)', name: 'orange' },
+];
+
+let gameState = 'menu'; // menu, playing, paused, shop, gameover
+let coins = 0;
+let score = 0;
+let level = 1;
+let ballsDestroyed = 0;
+let totalBallsDestroyed = 0;
+let spawnTimer = 0;
+let spawnInterval = 120;
+let levelUpScore = 20;
+let shakeTimer = 0;
+let shakeIntensity = 0;
+
+const cannon = {
+  x: W / 2,
+  y: H - 50,
+  w: 50,
+  h: 30,
+  speed: 5,
+  shootTimer: 0,
+  shootRate: 18,
+  bulletPower: 1,
+  bulletSpeed: 8,
+  bulletCount: 1,
+  autoShoot: true,
+  upgrades: {
+    power: 0,
+    speed: 0,
+    bullets: 0,
+    multishot: 0,
+  }
+};
+
+const upgradeCosts = {
+  power: [50, 120, 250, 400, 600, 850, 1100, 1500, 2000],
+  speed: [40, 100, 200, 350, 500, 700, 1000, 1300, 1800],
+  bullets: [80, 200, 400, 700, 1000, 1500],
+  multishot: [100, 300, 600, 1000, 1500, 2500],
+};
+
+const upgradeMax = {
+  power: 9,
+  speed: 9,
+  bullets: 6,
+  multishot: 6,
+};
+
+let bullets = [];
+let balls = [];
+let particles = [];
+let coins_list = [];
+let floatingTexts = [];
+
+let mouseX = W / 2;
+let keys = {};
+let touchX = null;
+
+class Bullet {
+  constructor(x, y, vx, vy) {
+    this.x = x;
+    this.y = y;
+    this.vx = vx || 0;
+    this.vy = vy || -cannon.bulletSpeed;
+    this.r = 4;
+    this.alive = true;
+    this.damage = cannon.bulletPower;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    if (this.y < -10 || this.x < -10 || this.x > W + 10) this.alive = false;
+  }
+  draw() {
+    ctx.save();
+    ctx.shadowColor = COLORS.bulletGlow;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = COLORS.bullet;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+}
+
+class Ball {
+  constructor(x, y, hp, radius, type, vx, vy) {
+    this.x = x;
+    this.y = y;
+    this.hp = hp;
+    this.maxHp = hp;
+    this.r = radius;
+    this.type = type;
+    this.vx = vx || (Math.random() - 0.5) * 2;
+    this.vy = vy || Math.random() * 0.5 + 0.5;
+    this.alive = true;
+    this.pulse = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.pulse += 0.05;
+    if (this.x - this.r < 0) { this.x = this.r; this.vx *= -1; }
+    if (this.x + this.r > W) { this.x = W - this.r; this.vx *= -1; }
+    if (this.y + this.r > H - 30) {
+      this.y = H - 30 - this.r;
+      this.vy *= -0.8;
+      this.vx += (Math.random() - 0.5) * 0.5;
+    }
+    if (this.y - this.r < 0) { this.y = this.r; this.vy *= -1; }
+    this.vy += 0.005;
+    this.vx *= 0.999;
+    this.shakeX *= 0.8;
+    this.shakeY *= 0.8;
+  }
+  hit(dmg) {
+    this.hp -= dmg;
+    this.shakeX = (Math.random() - 0.5) * 8;
+    this.shakeY = (Math.random() - 0.5) * 8;
+    addParticles(this.x, this.y, this.type.base, 5);
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.onDestroy();
+    }
+  }
+  onDestroy() {
+    ballsDestroyed++;
+    totalBallsDestroyed++;
+    const coinValue = Math.ceil(this.maxHp / 10);
+    coins += coinValue;
+    score += coinValue;
+    addParticles(this.x, this.y, this.type.base, 20);
+    addFloatingText(`+${coinValue}`, this.x, this.y, COLORS.coin);
+    spawnCoins(this.x, this.y, Math.min(coinValue, 8));
+    shakeTimer = 5;
+    shakeIntensity = 3;
+    if (score >= levelUpScore) {
+      level++;
+      levelUpScore = Math.floor(levelUpScore * 1.8);
+      spawnInterval = Math.max(20, 120 - level * 5);
+      addFloatingText(`Level ${level}!`, W/2, H/2, '#00ff88');
+    }
+  }
+  draw() {
+    const sx = this.x + this.shakeX;
+    const sy = this.y + this.shakeY;
+    const pulseR = this.r + Math.sin(this.pulse) * 2;
+
+    ctx.save();
+    ctx.shadowColor = this.type.glow;
+    ctx.shadowBlur = 20;
+
+    const grad = ctx.createRadialGradient(sx - pulseR * 0.3, sy - pulseR * 0.3, 0, sx, sy, pulseR);
+    grad.addColorStop(0, this.type.top);
+    grad.addColorStop(1, this.type.base);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, pulseR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const hpPct = this.hp / this.maxHp;
+    ctx.beginPath();
+    ctx.arc(sx, sy, pulseR + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hpPct);
+    ctx.strokeStyle = hpPct > 0.5 ? '#4caf50' : hpPct > 0.25 ? '#ff9800' : '#f44336';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${Math.max(12, pulseR * 0.6)}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(this.hp, sx, sy);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+}
+
+class Particle {
+  constructor(x, y, color, size, vx, vy, life) {
+    this.x = x;
+    this.y = y;
+    this.color = color;
+    this.size = size;
+    this.vx = vx;
+    this.vy = vy;
+    this.life = life;
+    this.maxLife = life;
+    this.alive = true;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += 0.05;
+    this.vx *= 0.99;
+    this.life--;
+    if (this.life <= 0) this.alive = false;
+  }
+  draw() {
+    const alpha = this.life / this.maxLife;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+class CoinParticle {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.vx = (Math.random() - 0.5) * 4;
+    this.vy = -Math.random() * 5 - 2;
+    this.r = 6;
+    this.alive = true;
+    this.life = 60;
+    this.bobPhase = Math.random() * Math.PI * 2;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += 0.12;
+    this.vx *= 0.98;
+    this.life--;
+    if (this.life <= 0) this.alive = false;
+    this.bobPhase += 0.1;
+  }
+  draw() {
+    const alpha = Math.min(1, this.life / 20);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = COLORS.coinGlow;
+    ctx.shadowBlur = 10;
+    const grad = ctx.createRadialGradient(this.x - 2, this.y - 2, 0, this.x, this.y, this.r);
+    grad.addColorStop(0, '#fff7aa');
+    grad.addColorStop(0.5, COLORS.coin);
+    grad.addColorStop(1, '#b8860b');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#b8860b';
+    ctx.font = 'bold 8px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('$', this.x, this.y + 1);
+    ctx.restore();
+  }
+}
+
+class FloatingText {
+  constructor(text, x, y, color) {
+    this.text = text;
+    this.x = x;
+    this.y = y;
+    this.color = color;
+    this.life = 45;
+    this.maxLife = 45;
+    this.alive = true;
+    this.vy = -1.5;
+  }
+  update() {
+    this.y += this.vy;
+    this.vy *= 0.97;
+    this.life--;
+    if (this.life <= 0) this.alive = false;
+  }
+  draw() {
+    const alpha = this.life / this.maxLife;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.color;
+    ctx.font = 'bold 16px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.restore();
+  }
+}
+
+function addParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 3 + 1;
+    particles.push(new Particle(
+      x, y, color,
+      Math.random() * 3 + 1,
+      Math.cos(angle) * speed,
+      Math.sin(angle) * speed,
+      Math.random() * 20 + 15
+    ));
+  }
+}
+
+function spawnCoins(x, y, count) {
+  for (let i = 0; i < count; i++) {
+    coins_list.push(new CoinParticle(
+      x + (Math.random() - 0.5) * 20,
+      y + (Math.random() - 0.5) * 20
+    ));
+  }
+}
+
+function addFloatingText(text, x, y, color) {
+  floatingTexts.push(new FloatingText(text, x, y, color));
+}
+
+function spawnBall() {
+  const typeIdx = Math.floor(Math.random() * BALL_TYPES.length);
+  const type = BALL_TYPES[typeIdx];
+  const maxR = Math.min(50, 20 + level * 2);
+  const minR = Math.max(15, maxR - 15);
+  const radius = Math.random() * (maxR - minR) + minR;
+  const hp = Math.floor((10 + level * 15 + Math.random() * level * 10) * (radius / 25));
+  const x = Math.random() * (W - radius * 2) + radius;
+  const y = -radius - Math.random() * 50;
+  const vx = (Math.random() - 0.5) * (1 + level * 0.2);
+  const vy = Math.random() * 1 + 0.5 + level * 0.05;
+  balls.push(new Ball(x, y, hp, radius, type, vx, vy));
+}
+
+function shoot() {
+  if (cannon.bulletCount === 1) {
+    bullets.push(new Bullet(cannon.x, cannon.y - cannon.h / 2));
+  } else {
+    const spread = cannon.bulletCount * 6;
+    for (let i = 0; i < cannon.bulletCount; i++) {
+      const offset = (i - (cannon.bulletCount - 1) / 2) * 8;
+      const angle = (offset / spread) * 0.3;
+      bullets.push(new Bullet(
+        cannon.x + offset,
+        cannon.y - cannon.h / 2,
+        Math.sin(angle) * 1.5,
+        -cannon.bulletSpeed
+      ));
+    }
+  }
+  if (cannon.upgrades.multishot > 0 && Math.random() < cannon.upgrades.multishot * 0.15) {
+    for (let i = 0; i < 2; i++) {
+      const angle = (i === 0 ? -0.3 : 0.3);
+      bullets.push(new Bullet(
+        cannon.x,
+        cannon.y - cannon.h / 2,
+        Math.sin(angle) * 3,
+        -cannon.bulletSpeed * 0.9
+      ));
+    }
+  }
+}
+
+function checkCollisions() {
+  for (let b = balls.length - 1; b >= 0; b--) {
+    const ball = balls[b];
+    if (!ball.alive) continue;
+    for (let bul = bullets.length - 1; bul >= 0; bul--) {
+      const bullet = bullets[bul];
+      if (!bullet.alive) continue;
+      const dx = ball.x - bullet.x;
+      const dy = ball.y - bullet.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < ball.r + bullet.r) {
+        bullet.alive = false;
+        ball.hit(bullet.damage);
+        break;
+      }
+    }
+  }
+}
+
+function drawCannon() {
+  ctx.save();
+  const cx = cannon.x;
+  const cy = cannon.y;
+  const cw = cannon.w;
+  const ch = cannon.h;
+
+  ctx.shadowColor = 'rgba(74,158,255,0.4)';
+  ctx.shadowBlur = 15;
+
+  const baseGrad = ctx.createLinearGradient(cx - cw / 2, cy, cx + cw / 2, cy);
+  baseGrad.addColorStop(0, '#3a7bd5');
+  baseGrad.addColorStop(0.5, COLORS.cannonBody);
+  baseGrad.addColorStop(1, '#3a7bd5');
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - cw / 2, cy + ch / 2);
+  ctx.lineTo(cx - cw / 2 + 8, cy - ch / 2);
+  ctx.lineTo(cx + cw / 2 - 8, cy - ch / 2);
+  ctx.lineTo(cx + cw / 2, cy + ch / 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const barrelW = 10 + cannon.upgrades.power * 2;
+  const barrelH = 20;
+  const barrelGrad = ctx.createLinearGradient(cx - barrelW / 2, 0, cx + barrelW / 2, 0);
+  barrelGrad.addColorStop(0, '#5ab0ff');
+  barrelGrad.addColorStop(0.5, COLORS.cannonBarrel);
+  barrelGrad.addColorStop(1, '#5ab0ff');
+  ctx.fillStyle = barrelGrad;
+  ctx.fillRect(cx - barrelW / 2, cy - ch / 2 - barrelH, barrelW, barrelH);
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.strokeRect(cx - barrelW / 2, cy - ch / 2 - barrelH, barrelW, barrelH);
+
+  if (cannon.shootTimer < 3) {
+    ctx.fillStyle = 'rgba(255,235,59,0.6)';
+    ctx.beginPath();
+    ctx.arc(cx, cy - ch / 2 - barrelH - 5, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawGround() {
+  const grad = ctx.createLinearGradient(0, H - 30, 0, H);
+  grad.addColorStop(0, '#1a1a3e');
+  grad.addColorStop(1, '#0d0d1f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, H - 30, W, 30);
+
+  ctx.strokeStyle = 'rgba(74,158,255,0.3)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < W; i += 20) {
+    ctx.beginPath();
+    ctx.moveTo(i, H - 30);
+    ctx.lineTo(i + 10, H);
+    ctx.stroke();
+  }
+}
+
+function drawBackground() {
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0a0a1a');
+  grad.addColorStop(1, '#0f1029');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.02)';
+  for (let i = 0; i < 30; i++) {
+    const sx = ((i * 137 + Date.now() * 0.01) % W);
+    const sy = ((i * 89 + Date.now() * 0.005) % H);
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawUI() {
+  ctx.fillStyle = COLORS.uiBg;
+  ctx.fillRect(0, 0, W, 36);
+  ctx.fillStyle = COLORS.text;
+  ctx.font = 'bold 14px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Lv.${level}`, 10, 24);
+  ctx.textAlign = 'center';
+  ctx.fillText(`Score: ${score}`, W / 2, 24);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = COLORS.coin;
+  ctx.fillText(`$${coins}`, W - 10, 24);
+}
+
+function drawUpgradePanel() {
+  ctx.fillStyle = COLORS.upgradeBg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = COLORS.text;
+  ctx.font = 'bold 28px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('UPGRADES', W / 2, 50);
+
+  ctx.font = '16px Arial';
+  ctx.fillStyle = COLORS.coin;
+  ctx.fillText(`Coins: $${coins}`, W / 2, 80);
+
+  const upgrades = [
+    { key: 'power', name: 'Power', desc: '+1 bullet damage', icon: '💥' },
+    { key: 'speed', name: 'Fire Rate', desc: 'Faster shooting', icon: '🔥' },
+    { key: 'bullets', name: 'Bullet Count', desc: '+1 bullet per shot', icon: '🔹' },
+    { key: 'multishot', name: 'Multi Shot', desc: 'Chance of side shots', icon: '⭐' },
+  ];
+
+  const btnW = 340;
+  const btnH = 65;
+  const startY = 110;
+
+  upgrades.forEach((upg, i) => {
+    const y = startY + i * 80;
+    const currentLv = cannon.upgrades[upg.key];
+    const maxLv = upgradeMax[upg.key];
+    const costs = upgradeCosts[upg.key];
+    const cost = currentLv < costs.length ? costs[currentLv] : null;
+    const maxed = currentLv >= maxLv;
+    const canAfford = cost !== null && coins >= cost;
+
+    const hovered = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+                    mouseY > y && mouseY < y + btnH;
+
+    ctx.fillStyle = maxed ? '#333' : hovered && canAfford ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
+    ctx.globalAlpha = maxed ? 0.5 : 1;
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - btnW / 2, y, btnW, btnH, 10);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 16px Arial';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${upg.icon} ${upg.name}`, W / 2 - btnW / 2 + 15, y + 25);
+    ctx.font = '12px Arial';
+    ctx.fillStyle = '#ccc';
+    ctx.fillText(upg.desc, W / 2 - btnW / 2 + 15, y + 45);
+
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 14px Arial';
+    if (maxed) {
+      ctx.fillStyle = '#4caf50';
+      ctx.fillText('MAX', W / 2 + btnW / 2 - 15, y + 35);
+    } else {
+      ctx.fillStyle = canAfford ? COLORS.coin : '#f44336';
+      ctx.fillText(`$${cost}`, W / 2 + btnW / 2 - 15, y + 25);
+      ctx.fillStyle = '#aaa';
+      ctx.font = '12px Arial';
+      ctx.fillText(`Lv ${currentLv}/${maxLv}`, W / 2 + btnW / 2 - 15, y + 45);
+    }
+  });
+
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 18px Arial';
+  const backY = startY + upgrades.length * 80 + 20;
+  const backHover = mouseX > W / 2 - 80 && mouseX < W / 2 + 80 &&
+                    mouseY > backY && mouseY < backY + 45;
+  ctx.fillStyle = backHover ? '#ff5252' : '#f44336';
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - 80, backY, 160, 45, 10);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText('BACK', W / 2, backY + 29);
+}
+
+function drawMenu() {
+  ctx.fillStyle = COLORS.upgradeBg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  const t = Date.now() * 0.002;
+  ctx.shadowColor = 'rgba(74,158,255,0.6)';
+  ctx.shadowBlur = 30 + Math.sin(t) * 10;
+  ctx.fillStyle = COLORS.cannonBody;
+  ctx.font = 'bold 36px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('BALL BLAST', W / 2, 180);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+
+  ctx.fillStyle = '#aaa';
+  ctx.font = '16px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('Cannon Shooter', W / 2, 220);
+
+  const btnW = 200;
+  const btnH = 55;
+  const btnY = 320;
+  const btnHover = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+                   mouseY > btnY && mouseY < btnY + btnH;
+
+  ctx.fillStyle = btnHover ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - btnW / 2, btnY, btnW, btnH, 12);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 20px Arial';
+  ctx.fillText('PLAY', W / 2, btnY + 35);
+
+  ctx.fillStyle = '#666';
+  ctx.font = '13px Arial';
+  ctx.fillText('Move mouse/touch to aim', W / 2, 450);
+  ctx.fillText('Cannon shoots automatically', W / 2, 475);
+  ctx.fillText('Destroy balls, earn coins, upgrade!', W / 2, 500);
+
+  if (totalBallsDestroyed > 0) {
+    ctx.fillStyle = '#888';
+    ctx.font = '14px Arial';
+    ctx.fillText(`Total destroyed: ${totalBallsDestroyed}`, W / 2, 560);
+  }
+}
+
+function drawGameOver() {
+  ctx.fillStyle = 'rgba(15,15,35,0.85)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#f44336';
+  ctx.font = 'bold 36px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('GAME OVER', W / 2, H / 2 - 80);
+
+  ctx.fillStyle = COLORS.text;
+  ctx.font = '18px Arial';
+  ctx.fillText(`Score: ${score}`, W / 2, H / 2 - 30);
+  ctx.fillText(`Level: ${level}`, W / 2, H / 2);
+  ctx.fillStyle = COLORS.coin;
+  ctx.fillText(`Coins: $${coins}`, W / 2, H / 2 + 30);
+
+  const btnW = 200;
+  const btnH = 50;
+  const btnY = H / 2 + 70;
+  const btnHover = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+                   mouseY > btnY && mouseY < btnY + btnH;
+
+  ctx.fillStyle = btnHover ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - btnW / 2, btnY, btnW, btnH, 12);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px Arial';
+  ctx.fillText('RESTART', W / 2, btnY + 32);
+}
+
+function update() {
+  if (gameState !== 'playing') return;
+
+  if (keys['ArrowLeft'] || keys['a'] || keys['A']) cannon.x -= cannon.speed;
+  if (keys['ArrowRight'] || keys['d'] || keys['D']) cannon.x += cannon.speed;
+  if (touchX !== null) {
+    const dx = touchX - cannon.x;
+    if (Math.abs(dx) > 3) cannon.x += Math.sign(dx) * cannon.speed;
+  }
+
+  cannon.x = Math.max(cannon.w / 2, Math.min(W - cannon.w / 2, cannon.x));
+
+  cannon.shootTimer++;
+  if (cannon.shootTimer >= cannon.shootRate) {
+    cannon.shootTimer = 0;
+    shoot();
+  }
+
+  spawnTimer++;
+  if (spawnTimer >= spawnInterval) {
+    spawnTimer = 0;
+    const count = 1 + Math.floor(level / 3);
+    for (let i = 0; i < count; i++) {
+      setTimeout(() => spawnBall(), i * 200);
+    }
+  }
+
+  bullets.forEach(b => b.update());
+  balls.forEach(b => b.update());
+  particles.forEach(p => p.update());
+  coins_list.forEach(c => c.update());
+  floatingTexts.forEach(f => f.update());
+
+  bullets = bullets.filter(b => b.alive);
+  balls = balls.filter(b => b.alive);
+  particles = particles.filter(p => p.alive);
+  coins_list = coins_list.filter(c => c.alive);
+  floatingTexts = floatingTexts.filter(f => f.alive);
+
+  checkCollisions();
+
+  if (shakeTimer > 0) shakeTimer--;
+}
+
+function render() {
+  ctx.save();
+
+  if (shakeTimer > 0) {
+    const sx = (Math.random() - 0.5) * shakeIntensity;
+    const sy = (Math.random() - 0.5) * shakeIntensity;
+    ctx.translate(sx, sy);
+  }
+
+  if (gameState === 'menu') {
+    drawMenu();
+  } else if (gameState === 'playing' || gameState === 'gameover') {
+    drawBackground();
+    drawGround();
+    balls.forEach(b => b.draw());
+    coins_list.forEach(c => c.draw());
+    particles.forEach(p => p.draw());
+    bullets.forEach(b => b.draw());
+    drawCannon();
+    floatingTexts.forEach(f => f.draw());
+    drawUI();
+    if (gameState === 'gameover') drawGameOver();
+  } else if (gameState === 'shop') {
+    drawUpgradePanel();
+  }
+
+  ctx.restore();
+}
+
+function gameLoop() {
+  update();
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+function resetGame() {
+  cannon.x = W / 2;
+  cannon.upgrades = { power: 0, speed: 0, bullets: 0, multishot: 0 };
+  cannon.bulletPower = 1;
+  cannon.shootRate = 18;
+  cannon.bulletCount = 1;
+  cannon.bulletSpeed = 8;
+  bullets = [];
+  balls = [];
+  particles = [];
+  coins_list = [];
+  floatingTexts = [];
+  spawnTimer = 0;
+  spawnInterval = 120;
+  score = 0;
+  level = 1;
+  levelUpScore = 20;
+}
+
+function applyUpgrades() {
+  cannon.bulletPower = 1 + cannon.upgrades.power;
+  cannon.shootRate = Math.max(4, 18 - cannon.upgrades.speed * 2);
+  cannon.bulletCount = 1 + cannon.upgrades.bullets;
+  cannon.bulletSpeed = 8 + cannon.upgrades.power * 0.5;
+}
+
+let mouseY = 0;
+
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  mouseX = (e.clientX - rect.left) * scaleX;
+  mouseY = (e.clientY - rect.top) * scaleY;
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const touch = e.touches[0];
+  mouseX = (touch.clientX - rect.left) * scaleX;
+  mouseY = (touch.clientY - rect.top) * (H / rect.height);
+  touchX = mouseX;
+  handleClick();
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const touch = e.touches[0];
+  mouseX = (touch.clientX - rect.left) * scaleX;
+  mouseY = (touch.clientY - rect.top) * (H / rect.height);
+  touchX = mouseX;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+  touchX = null;
+});
+
+canvas.addEventListener('click', handleClick);
+
+function handleClick() {
+  const btnW = 200;
+  if (gameState === 'menu') {
+    const btnY = 320;
+    if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+        mouseY > btnY && mouseY < btnY + 55) {
+      gameState = 'playing';
+      resetGame();
+    }
+  } else if (gameState === 'gameover') {
+    const btnY = H / 2 + 70;
+    if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+        mouseY > btnY && mouseY < btnY + 50) {
+      gameState = 'playing';
+      resetGame();
+    }
+  } else if (gameState === 'shop') {
+    const upgrades = ['power', 'speed', 'bullets', 'multishot'];
+    const btnW = 340;
+    const btnH = 65;
+    const startY = 110;
+
+    for (let i = 0; i < upgrades.length; i++) {
+      const y = startY + i * 80;
+      if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
+          mouseY > y && mouseY < y + btnH) {
+        const key = upgrades[i];
+        const currentLv = cannon.upgrades[key];
+        const costs = upgradeCosts[key];
+        const cost = currentLv < costs.length ? costs[currentLv] : null;
+        if (cost !== null && coins >= cost && currentLv < upgradeMax[key]) {
+          coins -= cost;
+          cannon.upgrades[key]++;
+          applyUpgrades();
+          addFloatingText('UPGRADED!', W / 2, y + 30, '#4caf50');
+        }
+        break;
+      }
+    }
+
+    const backY = startY + 4 * 80 + 20;
+    if (mouseX > W / 2 - 80 && mouseX < W / 2 + 80 &&
+        mouseY > backY && mouseY < backY + 45) {
+      gameState = 'playing';
+    }
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  keys[e.key] = true;
+  if (e.key === 'Escape') {
+    if (gameState === 'playing') gameState = 'shop';
+    else if (gameState === 'shop') gameState = 'playing';
+  }
+  if (e.key === ' ' && gameState === 'menu') {
+    gameState = 'playing';
+    resetGame();
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  keys[e.key] = false;
+});
+
+canvas.style.width = '420px';
+canvas.style.height = '700px';
+if (window.innerWidth < 440) {
+  const scale = (window.innerWidth - 20) / 420;
+  canvas.style.width = (420 * scale) + 'px';
+  canvas.style.height = (700 * scale) + 'px';
+}
+
+gameLoop();
+</script>
+</body>
+</html>
