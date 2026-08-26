@@ -3,898 +3,735 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ball Blast: Cannon Shooter</title>
+<title>Solar System Simulator</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; }
-canvas { display: block; border-radius: 8px; box-shadow: 0 0 40px rgba(0,200,255,0.2); cursor: none; }
+body { background: #000; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+canvas { display: block; cursor: grab; }
+canvas:active { cursor: grabbing; }
+
+#controls {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 12px; align-items: center; z-index: 10;
+  background: rgba(10,10,30,0.85); padding: 10px 20px; border-radius: 12px;
+  border: 1px solid rgba(100,140,255,0.2); backdrop-filter: blur(10px);
+}
+#controls button {
+  background: rgba(60,100,200,0.3); border: 1px solid rgba(100,150,255,0.3);
+  color: #fff; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  font-size: 13px; transition: all 0.2s;
+}
+#controls button:hover { background: rgba(80,120,220,0.5); }
+#controls button.active { background: rgba(100,160,255,0.5); border-color: rgba(100,160,255,0.8); }
+#controls .speed-label { font-size: 12px; color: #8af; min-width: 60px; text-align: center; }
+#controls .separator { width: 1px; height: 24px; background: rgba(100,150,255,0.2); }
+
+#info-panel {
+  position: fixed; top: 20px; right: 20px; width: 220px; z-index: 10;
+  background: rgba(10,10,30,0.9); padding: 16px; border-radius: 12px;
+  border: 1px solid rgba(100,140,255,0.2); backdrop-filter: blur(10px);
+  display: none;
+}
+#info-panel h3 { font-size: 18px; margin-bottom: 10px; }
+#info-panel .info-row { display: flex; justify-content: space-between; font-size: 12px; margin: 6px 0; color: #aac; }
+#info-panel .info-row span:last-child { color: #fff; font-weight: 600; }
+#info-panel .close-btn {
+  position: absolute; top: 8px; right: 12px; background: none; border: none;
+  color: #668; cursor: pointer; font-size: 16px;
+}
+#info-panel .close-btn:hover { color: #fff; }
+
+#title {
+  position: fixed; top: 20px; left: 20px; z-index: 10;
+  font-size: 14px; color: rgba(150,180,255,0.5); letter-spacing: 2px;
+}
+
+#add-planet-modal {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  background: rgba(10,10,30,0.95); padding: 24px; border-radius: 14px;
+  border: 1px solid rgba(100,140,255,0.3); z-index: 20; display: none;
+  min-width: 280px; backdrop-filter: blur(15px);
+}
+#add-planet-modal h3 { margin-bottom: 16px; font-size: 16px; color: #8af; }
+#add-planet-modal label { display: block; font-size: 12px; color: #88a; margin-bottom: 4px; margin-top: 10px; }
+#add-planet-modal input[type="range"] { width: 100%; accent-color: #4a8eff; }
+#add-planet-modal input[type="color"] { width: 40px; height: 28px; border: none; background: none; cursor: pointer; }
+#add-planet-modal .btn-row { display: flex; gap: 10px; margin-top: 18px; }
+#add-planet-modal button {
+  flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(100,150,255,0.3);
+  cursor: pointer; font-size: 13px; transition: all 0.2s;
+}
+#add-planet-modal .btn-create { background: rgba(60,140,80,0.4); color: #8f8; }
+#add-planet-modal .btn-create:hover { background: rgba(60,140,80,0.6); }
+#add-planet-modal .btn-cancel { background: rgba(140,60,60,0.3); color: #f88; }
+#add-planet-modal .btn-cancel:hover { background: rgba(140,60,60,0.5); }
+#modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 19; display: none;
+}
+
+#labels-toggle { font-size: 12px; color: #8af; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#labels-toggle input { accent-color: #4a8eff; }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
+<canvas id="canvas"></canvas>
+
+<div id="title">SOLAR SYSTEM SIMULATOR</div>
+
+<div id="controls">
+  <button id="btn-pause">⏸</button>
+  <button id="btn-slower">−</button>
+  <span class="speed-label" id="speed-display">1.0×</span>
+  <button id="btn-faster">+</button>
+  <div class="separator"></div>
+  <button id="btn-zoom-in">🔍+</button>
+  <button id="btn-zoom-out">🔍−</button>
+  <button id="btn-reset-view">⊙</button>
+  <div class="separator"></div>
+  <button id="btn-add-planet">+ Planet</button>
+  <label id="labels-toggle"><input type="checkbox" id="chk-labels" checked> Labels</label>
+  <label id="labels-toggle"><input type="checkbox" id="chk-orbits" checked> Orbits</label>
+</div>
+
+<div id="info-panel">
+  <button class="close-btn" id="info-close">×</button>
+  <h3 id="info-name"></h3>
+  <div class="info-row"><span>Type</span><span id="info-type"></span></div>
+  <div class="info-row"><span>Radius</span><span id="info-radius"></span></div>
+  <div class="info-row"><span>Distance</span><span id="info-dist"></span></div>
+  <div class="info-row"><span>Speed</span><span id="info-speed"></span></div>
+  <div class="info-row"><span>Orbital Period</span><span id="info-period"></span></div>
+  <div class="info-row"><span>Angle</span><span id="info-angle"></span></div>
+</div>
+
+<div id="modal-overlay"></div>
+<div id="add-planet-modal">
+  <h3>Add Custom Planet</h3>
+  <label>Name</label>
+  <input type="text" id="inp-name" value="Planet X" style="width:100%;background:rgba(40,40,80,0.5);border:1px solid rgba(100,150,255,0.3);color:#fff;padding:6px 10px;border-radius:6px;font-size:13px;">
+  <label>Size (radius)</label>
+  <input type="range" id="inp-size" min="3" max="30" value="10">
+  <label>Orbit Distance</label>
+  <input type="range" id="inp-dist" min="100" max="700" value="400">
+  <label>Speed</label>
+  <input type="range" id="inp-speed" min="1" max="20" value="8">
+  <label>Color</label>
+  <input type="color" id="inp-color" value="#44aaff">
+  <div class="btn-row">
+    <button class="btn-cancel" id="btn-modal-cancel">Cancel</button>
+    <button class="btn-create" id="btn-modal-create">Create</button>
+  </div>
+</div>
+
 <script>
-const canvas = document.getElementById('game');
+const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
-const W = canvas.width = 420;
-const H = canvas.height = 700;
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
 
-const COLORS = {
-  bg: '#0f0f23',
-  ground: '#1a1a3e',
-  cannonBody: '#4a9eff',
-  cannonBarrel: '#7ec8ff',
-  bullet: '#ffeb3b',
-  bulletGlow: 'rgba(255,235,59,0.3)',
-  coin: '#ffd700',
-  coinGlow: 'rgba(255,215,0,0.4)',
-  text: '#ffffff',
-  textShadow: 'rgba(0,0,0,0.5)',
-  uiBg: 'rgba(0,0,0,0.6)',
-  upgradeBg: 'rgba(15,15,35,0.95)',
-  upgradeBtn: '#4a9eff',
-  upgradeBtnHover: '#6ab4ff',
-  upgradeBtnDisabled: '#555',
-};
+const G = 800;
+const SUN_RADIUS = 30;
+const TRAIL_LENGTH = 200;
 
-const BALL_TYPES = [
-  { base: '#ff6b6b', top: '#ff4444', glow: 'rgba(255,107,107,0.3)', name: 'red' },
-  { base: '#ffd93d', top: '#ffcc00', glow: 'rgba(255,217,61,0.3)', name: 'yellow' },
-  { base: '#6bcb77', top: '#4caf50', glow: 'rgba(107,203,119,0.3)', name: 'green' },
-  { base: '#4d96ff', top: '#2196f3', glow: 'rgba(77,150,255,0.3)', name: 'blue' },
-  { base: '#9b59b6', top: '#8e44ad', glow: 'rgba(155,89,182,0.3)', name: 'purple' },
-  { base: '#ff8c42', top: '#ff6600', glow: 'rgba(255,140,66,0.3)', name: 'orange' },
+let cam = { x: 0, y: 0, zoom: 1 };
+let speed = 1;
+let paused = false;
+let showLabels = true;
+let showOrbits = true;
+let selectedPlanet = null;
+let draggingPlanet = null;
+let dragStart = null;
+let isPanning = false;
+let panStart = null;
+let panCamStart = null;
+
+const stars = [];
+for (let i = 0; i < 600; i++) {
+  stars.push({
+    x: Math.random() * 3000 - 1500,
+    y: Math.random() * 3000 - 1500,
+    r: Math.random() * 1.5 + 0.3,
+    brightness: Math.random(),
+    twinkleSpeed: Math.random() * 0.02 + 0.005,
+    twinkleOffset: Math.random() * Math.PI * 2
+  });
+}
+
+const PLANET_DATA = [
+  { name: 'Mercury', radius: 4, dist: 70, speed: 4.1, color: '#b5b5b5', glow: 'rgba(181,181,181,0.3)', type: 'Rocky' },
+  { name: 'Venus', radius: 7, dist: 105, speed: 3.2, color: '#e8cda0', glow: 'rgba(232,205,160,0.3)', type: 'Rocky' },
+  { name: 'Earth', radius: 8, dist: 150, speed: 2.7, color: '#4a9eff', glow: 'rgba(74,158,255,0.3)', type: 'Rocky', hasMoon: true },
+  { name: 'Mars', radius: 6, dist: 200, speed: 2.2, color: '#e07040', glow: 'rgba(224,112,64,0.3)', type: 'Rocky' },
+  { name: 'Jupiter', radius: 18, dist: 300, speed: 1.5, color: '#d4a574', glow: 'rgba(212,165,116,0.3)', type: 'Gas Giant' },
+  { name: 'Saturn', radius: 15, dist: 390, speed: 1.2, color: '#e8d090', glow: 'rgba(232,208,144,0.3)', type: 'Gas Giant', hasRing: true },
+  { name: 'Uranus', radius: 11, dist: 490, speed: 0.9, color: '#7ec8e3', glow: 'rgba(126,200,227,0.3)', type: 'Ice Giant' },
+  { name: 'Neptune', radius: 10, dist: 580, speed: 0.7, color: '#3366cc', glow: 'rgba(51,102,204,0.3)', type: 'Ice Giant' },
 ];
 
-let gameState = 'menu'; // menu, playing, paused, shop, gameover
-let coins = 0;
-let score = 0;
-let level = 1;
-let ballsDestroyed = 0;
-let totalBallsDestroyed = 0;
-let spawnTimer = 0;
-let spawnInterval = 120;
-let levelUpScore = 20;
-let shakeTimer = 0;
-let shakeIntensity = 0;
+const planets = [];
+const asteroids = [];
 
-const cannon = {
-  x: W / 2,
-  y: H - 50,
-  w: 50,
-  h: 30,
-  speed: 5,
-  shootTimer: 0,
-  shootRate: 18,
-  bulletPower: 1,
-  bulletSpeed: 8,
-  bulletCount: 1,
-  autoShoot: true,
-  upgrades: {
-    power: 0,
-    speed: 0,
-    bullets: 0,
-    multishot: 0,
+class Planet {
+  constructor(data, custom = false) {
+    this.name = data.name;
+    this.radius = data.radius;
+    this.dist = data.dist;
+    this.baseSpeed = data.speed;
+    this.color = data.color;
+    this.glow = data.glow;
+    this.type = data.type;
+    this.hasRing = data.hasRing || false;
+    this.hasMoon = data.hasMoon || false;
+    this.custom = custom;
+
+    this.angle = Math.random() * Math.PI * 2;
+    this.eccentricity = 0.02 + Math.random() * 0.06;
+    this.trail = [];
+    this.vx = 0;
+    this.vy = 0;
+
+    this.x = 0;
+    this.y = 0;
+    this.updatePosition();
   }
-};
 
-const upgradeCosts = {
-  power: [50, 120, 250, 400, 600, 850, 1100, 1500, 2000],
-  speed: [40, 100, 200, 350, 500, 700, 1000, 1300, 1800],
-  bullets: [80, 200, 400, 700, 1000, 1500],
-  multishot: [100, 300, 600, 1000, 1500, 2500],
-};
-
-const upgradeMax = {
-  power: 9,
-  speed: 9,
-  bullets: 6,
-  multishot: 6,
-};
-
-let bullets = [];
-let balls = [];
-let particles = [];
-let coins_list = [];
-let floatingTexts = [];
-
-let mouseX = W / 2;
-let keys = {};
-let touchX = null;
-
-class Bullet {
-  constructor(x, y, vx, vy) {
-    this.x = x;
-    this.y = y;
-    this.vx = vx || 0;
-    this.vy = vy || -cannon.bulletSpeed;
-    this.r = 4;
-    this.alive = true;
-    this.damage = cannon.bulletPower;
+  getSpeed() {
+    return this.baseSpeed * speed;
   }
+
+  updatePosition() {
+    const a = this.dist;
+    const b = a * Math.sqrt(1 - this.eccentricity * this.eccentricity);
+    this.x = Math.cos(this.angle) * a;
+    this.y = Math.sin(this.angle) * b;
+  }
+
   update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    if (this.y < -10 || this.x < -10 || this.x > W + 10) this.alive = false;
-  }
-  draw() {
-    ctx.save();
-    ctx.shadowColor = COLORS.bulletGlow;
-    ctx.shadowBlur = 15;
-    ctx.fillStyle = COLORS.bullet;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.restore();
-  }
-}
+    if (!paused) {
+      const orbitalSpeed = this.getSpeed() * 0.001;
+      this.angle += orbitalSpeed;
+      this.updatePosition();
 
-class Ball {
-  constructor(x, y, hp, radius, type, vx, vy) {
-    this.x = x;
-    this.y = y;
-    this.hp = hp;
-    this.maxHp = hp;
-    this.r = radius;
-    this.type = type;
-    this.vx = vx || (Math.random() - 0.5) * 2;
-    this.vy = vy || Math.random() * 0.5 + 0.5;
-    this.alive = true;
-    this.pulse = 0;
-    this.shakeX = 0;
-    this.shakeY = 0;
-  }
-  update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    this.pulse += 0.05;
-    if (this.x - this.r < 0) { this.x = this.r; this.vx *= -1; }
-    if (this.x + this.r > W) { this.x = W - this.r; this.vx *= -1; }
-    if (this.y + this.r > H - 30) {
-      this.y = H - 30 - this.r;
-      this.vy *= -0.8;
-      this.vx += (Math.random() - 0.5) * 0.5;
-    }
-    if (this.y - this.r < 0) { this.y = this.r; this.vy *= -1; }
-    this.vy += 0.005;
-    this.vx *= 0.999;
-    this.shakeX *= 0.8;
-    this.shakeY *= 0.8;
-  }
-  hit(dmg) {
-    this.hp -= dmg;
-    this.shakeX = (Math.random() - 0.5) * 8;
-    this.shakeY = (Math.random() - 0.5) * 8;
-    addParticles(this.x, this.y, this.type.base, 5);
-    if (this.hp <= 0) {
-      this.alive = false;
-      this.onDestroy();
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > TRAIL_LENGTH) this.trail.shift();
     }
   }
-  onDestroy() {
-    ballsDestroyed++;
-    totalBallsDestroyed++;
-    const coinValue = Math.ceil(this.maxHp / 10);
-    coins += coinValue;
-    score += coinValue;
-    addParticles(this.x, this.y, this.type.base, 20);
-    addFloatingText(`+${coinValue}`, this.x, this.y, COLORS.coin);
-    spawnCoins(this.x, this.y, Math.min(coinValue, 8));
-    shakeTimer = 5;
-    shakeIntensity = 3;
-    if (score >= levelUpScore) {
-      level++;
-      levelUpScore = Math.floor(levelUpScore * 1.8);
-      spawnInterval = Math.max(20, 120 - level * 5);
-      addFloatingText(`Level ${level}!`, W/2, H/2, '#00ff88');
-    }
-  }
+
   draw() {
-    const sx = this.x + this.shakeX;
-    const sy = this.y + this.shakeY;
-    const pulseR = this.r + Math.sin(this.pulse) * 2;
+    const sx = (this.x - cam.x) * cam.zoom + W / 2;
+    const sy = (this.y - cam.y) * cam.zoom + H / 2;
+    const sr = this.radius * cam.zoom;
+
+    if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) return;
+
+    if (showOrbits) {
+      this.drawOrbit(sx, sy);
+    }
 
     ctx.save();
-    ctx.shadowColor = this.type.glow;
-    ctx.shadowBlur = 20;
+    ctx.shadowColor = this.glow;
+    ctx.shadowBlur = 15 * cam.zoom;
 
-    const grad = ctx.createRadialGradient(sx - pulseR * 0.3, sy - pulseR * 0.3, 0, sx, sy, pulseR);
-    grad.addColorStop(0, this.type.top);
-    grad.addColorStop(1, this.type.base);
+    const grad = ctx.createRadialGradient(sx - sr * 0.3, sy - sr * 0.3, 0, sx, sy, sr);
+    grad.addColorStop(0, this.lightenColor(this.color, 40));
+    grad.addColorStop(0.7, this.color);
+    grad.addColorStop(1, this.darkenColor(this.color, 40));
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(sx, sy, pulseR, 0, Math.PI * 2);
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
 
-    const hpPct = this.hp / this.maxHp;
+    const sunAngle = Math.atan2(-this.y, -this.x);
+    const lightGrad = ctx.createRadialGradient(
+      sx + Math.cos(sunAngle) * sr * 0.3,
+      sy + Math.sin(sunAngle) * sr * 0.3,
+      sr * 0.1, sx, sy, sr
+    );
+    lightGrad.addColorStop(0, 'rgba(255,255,255,0.15)');
+    lightGrad.addColorStop(1, 'rgba(0,0,0,0.4)');
+    ctx.fillStyle = lightGrad;
     ctx.beginPath();
-    ctx.arc(sx, sy, pulseR + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hpPct);
-    ctx.strokeStyle = hpPct > 0.5 ? '#4caf50' : hpPct > 0.25 ? '#ff9800' : '#f44336';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fff';
-    ctx.font = `bold ${Math.max(12, pulseR * 0.6)}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 4;
-    ctx.fillText(this.hp, sx, sy);
-    ctx.shadowBlur = 0;
-    ctx.restore();
-  }
-}
-
-class Particle {
-  constructor(x, y, color, size, vx, vy, life) {
-    this.x = x;
-    this.y = y;
-    this.color = color;
-    this.size = size;
-    this.vx = vx;
-    this.vy = vy;
-    this.life = life;
-    this.maxLife = life;
-    this.alive = true;
-  }
-  update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    this.vy += 0.05;
-    this.vx *= 0.99;
-    this.life--;
-    if (this.life <= 0) this.alive = false;
-  }
-  draw() {
-    const alpha = this.life / this.maxLife;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = this.color;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI * 2);
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
     ctx.fill();
+
+    if (this.hasRing) this.drawRing(sx, sy, sr);
+    if (this.hasMoon) this.drawMoon(sx, sy, sr);
+
     ctx.restore();
-  }
-}
 
-class CoinParticle {
-  constructor(x, y) {
-    this.x = x;
-    this.y = y;
-    this.vx = (Math.random() - 0.5) * 4;
-    this.vy = -Math.random() * 5 - 2;
-    this.r = 6;
-    this.alive = true;
-    this.life = 60;
-    this.bobPhase = Math.random() * Math.PI * 2;
-  }
-  update() {
-    this.x += this.vx;
-    this.y += this.vy;
-    this.vy += 0.12;
-    this.vx *= 0.98;
-    this.life--;
-    if (this.life <= 0) this.alive = false;
-    this.bobPhase += 0.1;
-  }
-  draw() {
-    const alpha = Math.min(1, this.life / 20);
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.shadowColor = COLORS.coinGlow;
-    ctx.shadowBlur = 10;
-    const grad = ctx.createRadialGradient(this.x - 2, this.y - 2, 0, this.x, this.y, this.r);
-    grad.addColorStop(0, '#fff7aa');
-    grad.addColorStop(0.5, COLORS.coin);
-    grad.addColorStop(1, '#b8860b');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#b8860b';
-    ctx.font = 'bold 8px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('$', this.x, this.y + 1);
-    ctx.restore();
-  }
-}
+    if (selectedPlanet === this) {
+      ctx.strokeStyle = 'rgba(100,180,255,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-class FloatingText {
-  constructor(text, x, y, color) {
-    this.text = text;
-    this.x = x;
-    this.y = y;
-    this.color = color;
-    this.life = 45;
-    this.maxLife = 45;
-    this.alive = true;
-    this.vy = -1.5;
-  }
-  update() {
-    this.y += this.vy;
-    this.vy *= 0.97;
-    this.life--;
-    if (this.life <= 0) this.alive = false;
-  }
-  draw() {
-    const alpha = this.life / this.maxLife;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = this.color;
-    ctx.font = 'bold 16px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 4;
-    ctx.fillText(this.text, this.x, this.y);
-    ctx.restore();
-  }
-}
-
-function addParticles(x, y, color, count) {
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = Math.random() * 3 + 1;
-    particles.push(new Particle(
-      x, y, color,
-      Math.random() * 3 + 1,
-      Math.cos(angle) * speed,
-      Math.sin(angle) * speed,
-      Math.random() * 20 + 15
-    ));
-  }
-}
-
-function spawnCoins(x, y, count) {
-  for (let i = 0; i < count; i++) {
-    coins_list.push(new CoinParticle(
-      x + (Math.random() - 0.5) * 20,
-      y + (Math.random() - 0.5) * 20
-    ));
-  }
-}
-
-function addFloatingText(text, x, y, color) {
-  floatingTexts.push(new FloatingText(text, x, y, color));
-}
-
-function spawnBall() {
-  const typeIdx = Math.floor(Math.random() * BALL_TYPES.length);
-  const type = BALL_TYPES[typeIdx];
-  const maxR = Math.min(50, 20 + level * 2);
-  const minR = Math.max(15, maxR - 15);
-  const radius = Math.random() * (maxR - minR) + minR;
-  const hp = Math.floor((10 + level * 15 + Math.random() * level * 10) * (radius / 25));
-  const x = Math.random() * (W - radius * 2) + radius;
-  const y = -radius - Math.random() * 50;
-  const vx = (Math.random() - 0.5) * (1 + level * 0.2);
-  const vy = Math.random() * 1 + 0.5 + level * 0.05;
-  balls.push(new Ball(x, y, hp, radius, type, vx, vy));
-}
-
-function shoot() {
-  if (cannon.bulletCount === 1) {
-    bullets.push(new Bullet(cannon.x, cannon.y - cannon.h / 2));
-  } else {
-    const spread = cannon.bulletCount * 6;
-    for (let i = 0; i < cannon.bulletCount; i++) {
-      const offset = (i - (cannon.bulletCount - 1) / 2) * 8;
-      const angle = (offset / spread) * 0.3;
-      bullets.push(new Bullet(
-        cannon.x + offset,
-        cannon.y - cannon.h / 2,
-        Math.sin(angle) * 1.5,
-        -cannon.bulletSpeed
-      ));
+    if (showLabels) {
+      ctx.fillStyle = 'rgba(200,220,255,0.7)';
+      ctx.font = `${Math.max(10, 11 * cam.zoom)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText(this.name, sx, sy + sr + 14 * cam.zoom);
     }
   }
-  if (cannon.upgrades.multishot > 0 && Math.random() < cannon.upgrades.multishot * 0.15) {
-    for (let i = 0; i < 2; i++) {
-      const angle = (i === 0 ? -0.3 : 0.3);
-      bullets.push(new Bullet(
-        cannon.x,
-        cannon.y - cannon.h / 2,
-        Math.sin(angle) * 3,
-        -cannon.bulletSpeed * 0.9
-      ));
-    }
-  }
-}
 
-function checkCollisions() {
-  for (let b = balls.length - 1; b >= 0; b--) {
-    const ball = balls[b];
-    if (!ball.alive) continue;
-    for (let bul = bullets.length - 1; bul >= 0; bul--) {
-      const bullet = bullets[bul];
-      if (!bullet.alive) continue;
-      const dx = ball.x - bullet.x;
-      const dy = ball.y - bullet.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < ball.r + bullet.r) {
-        bullet.alive = false;
-        ball.hit(bullet.damage);
-        break;
-      }
-    }
-  }
-}
+  drawOrbit(sx, sy) {
+    const a = this.dist * cam.zoom;
+    const b = a * Math.sqrt(1 - this.eccentricity * this.eccentricity);
+    const cx = W / 2 - cam.x * cam.zoom;
+    const cy = H / 2 - cam.y * cam.zoom;
 
-function drawCannon() {
-  ctx.save();
-  const cx = cannon.x;
-  const cy = cannon.y;
-  const cw = cannon.w;
-  const ch = cannon.h;
-
-  ctx.shadowColor = 'rgba(74,158,255,0.4)';
-  ctx.shadowBlur = 15;
-
-  const baseGrad = ctx.createLinearGradient(cx - cw / 2, cy, cx + cw / 2, cy);
-  baseGrad.addColorStop(0, '#3a7bd5');
-  baseGrad.addColorStop(0.5, COLORS.cannonBody);
-  baseGrad.addColorStop(1, '#3a7bd5');
-  ctx.fillStyle = baseGrad;
-  ctx.beginPath();
-  ctx.moveTo(cx - cw / 2, cy + ch / 2);
-  ctx.lineTo(cx - cw / 2 + 8, cy - ch / 2);
-  ctx.lineTo(cx + cw / 2 - 8, cy - ch / 2);
-  ctx.lineTo(cx + cw / 2, cy + ch / 2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  const barrelW = 10 + cannon.upgrades.power * 2;
-  const barrelH = 20;
-  const barrelGrad = ctx.createLinearGradient(cx - barrelW / 2, 0, cx + barrelW / 2, 0);
-  barrelGrad.addColorStop(0, '#5ab0ff');
-  barrelGrad.addColorStop(0.5, COLORS.cannonBarrel);
-  barrelGrad.addColorStop(1, '#5ab0ff');
-  ctx.fillStyle = barrelGrad;
-  ctx.fillRect(cx - barrelW / 2, cy - ch / 2 - barrelH, barrelW, barrelH);
-  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-  ctx.strokeRect(cx - barrelW / 2, cy - ch / 2 - barrelH, barrelW, barrelH);
-
-  if (cannon.shootTimer < 3) {
-    ctx.fillStyle = 'rgba(255,235,59,0.6)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx, cy - ch / 2 - barrelH - 5, 6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
-function drawGround() {
-  const grad = ctx.createLinearGradient(0, H - 30, 0, H);
-  grad.addColorStop(0, '#1a1a3e');
-  grad.addColorStop(1, '#0d0d1f');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, H - 30, W, 30);
-
-  ctx.strokeStyle = 'rgba(74,158,255,0.3)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < W; i += 20) {
-    ctx.beginPath();
-    ctx.moveTo(i, H - 30);
-    ctx.lineTo(i + 10, H);
+    ctx.ellipse(cx, cy, a, b, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-}
 
-function drawBackground() {
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, '#0a0a1a');
-  grad.addColorStop(1, '#0f1029');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255,255,255,0.02)';
-  for (let i = 0; i < 30; i++) {
-    const sx = ((i * 137 + Date.now() * 0.01) % W);
-    const sy = ((i * 89 + Date.now() * 0.005) % H);
+  drawRing(sx, sy, sr) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(210,190,150,0.4)';
+    ctx.lineWidth = 3 * cam.zoom;
     ctx.beginPath();
-    ctx.arc(sx, sy, 1, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.ellipse(sx, sy, sr * 2, sr * 0.5, 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(210,190,150,0.2)';
+    ctx.lineWidth = 2 * cam.zoom;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, sr * 2.4, sr * 0.6, 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
-}
 
-function drawUI() {
-  ctx.fillStyle = COLORS.uiBg;
-  ctx.fillRect(0, 0, W, 36);
-  ctx.fillStyle = COLORS.text;
-  ctx.font = 'bold 14px Arial';
-  ctx.textAlign = 'left';
-  ctx.fillText(`Lv.${level}`, 10, 24);
-  ctx.textAlign = 'center';
-  ctx.fillText(`Score: ${score}`, W / 2, 24);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = COLORS.coin;
-  ctx.fillText(`$${coins}`, W - 10, 24);
-}
+  drawMoon(sx, sy, sr) {
+    const moonAngle = Date.now() * 0.003;
+    const moonDist = sr * 2.5;
+    const moonX = sx + Math.cos(moonAngle) * moonDist;
+    const moonY = sy + Math.sin(moonAngle) * moonDist * 0.4;
+    const moonR = Math.max(2, sr * 0.2);
 
-function drawUpgradePanel() {
-  ctx.fillStyle = COLORS.upgradeBg;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = COLORS.text;
-  ctx.font = 'bold 28px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('UPGRADES', W / 2, 50);
-
-  ctx.font = '16px Arial';
-  ctx.fillStyle = COLORS.coin;
-  ctx.fillText(`Coins: $${coins}`, W / 2, 80);
-
-  const upgrades = [
-    { key: 'power', name: 'Power', desc: '+1 bullet damage', icon: '💥' },
-    { key: 'speed', name: 'Fire Rate', desc: 'Faster shooting', icon: '🔥' },
-    { key: 'bullets', name: 'Bullet Count', desc: '+1 bullet per shot', icon: '🔹' },
-    { key: 'multishot', name: 'Multi Shot', desc: 'Chance of side shots', icon: '⭐' },
-  ];
-
-  const btnW = 340;
-  const btnH = 65;
-  const startY = 110;
-
-  upgrades.forEach((upg, i) => {
-    const y = startY + i * 80;
-    const currentLv = cannon.upgrades[upg.key];
-    const maxLv = upgradeMax[upg.key];
-    const costs = upgradeCosts[upg.key];
-    const cost = currentLv < costs.length ? costs[currentLv] : null;
-    const maxed = currentLv >= maxLv;
-    const canAfford = cost !== null && coins >= cost;
-
-    const hovered = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-                    mouseY > y && mouseY < y + btnH;
-
-    ctx.fillStyle = maxed ? '#333' : hovered && canAfford ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
-    ctx.globalAlpha = maxed ? 0.5 : 1;
-    ctx.beginPath();
-    ctx.roundRect(W / 2 - btnW / 2, y, btnW, btnH, 10);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 16px Arial';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${upg.icon} ${upg.name}`, W / 2 - btnW / 2 + 15, y + 25);
-    ctx.font = '12px Arial';
     ctx.fillStyle = '#ccc';
-    ctx.fillText(upg.desc, W / 2 - btnW / 2 + 15, y + 45);
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-    ctx.textAlign = 'right';
-    ctx.font = 'bold 14px Arial';
-    if (maxed) {
-      ctx.fillStyle = '#4caf50';
-      ctx.fillText('MAX', W / 2 + btnW / 2 - 15, y + 35);
-    } else {
-      ctx.fillStyle = canAfford ? COLORS.coin : '#f44336';
-      ctx.fillText(`$${cost}`, W / 2 + btnW / 2 - 15, y + 25);
-      ctx.fillStyle = '#aaa';
-      ctx.font = '12px Arial';
-      ctx.fillText(`Lv ${currentLv}/${maxLv}`, W / 2 + btnW / 2 - 15, y + 45);
-    }
+  lightenColor(hex, amount) {
+    const r = Math.min(255, parseInt(hex.slice(1, 3), 16) + amount);
+    const g = Math.min(255, parseInt(hex.slice(3, 5), 16) + amount);
+    const b = Math.min(255, parseInt(hex.slice(5, 7), 16) + amount);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  darkenColor(hex, amount) {
+    const r = Math.max(0, parseInt(hex.slice(1, 3), 16) - amount);
+    const g = Math.max(0, parseInt(hex.slice(3, 5), 16) - amount);
+    const b = Math.max(0, parseInt(hex.slice(5, 7), 16) - amount);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  containsPoint(wx, wy) {
+    const dx = wx - this.x;
+    const dy = wy - this.y;
+    return Math.sqrt(dx * dx + dy * dy) < this.radius + 5;
+  }
+}
+
+for (const data of PLANET_DATA) {
+  planets.push(new Planet(data));
+}
+
+for (let i = 0; i < 300; i++) {
+  const dist = 240 + Math.random() * 40;
+  const angle = Math.random() * Math.PI * 2;
+  asteroids.push({
+    dist: dist,
+    angle: angle,
+    size: Math.random() * 1.5 + 0.5,
+    speed: 1.8 + Math.random() * 0.4,
+    brightness: 0.2 + Math.random() * 0.3
   });
-
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 18px Arial';
-  const backY = startY + upgrades.length * 80 + 20;
-  const backHover = mouseX > W / 2 - 80 && mouseX < W / 2 + 80 &&
-                    mouseY > backY && mouseY < backY + 45;
-  ctx.fillStyle = backHover ? '#ff5252' : '#f44336';
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - 80, backY, 160, 45, 10);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.fillText('BACK', W / 2, backY + 29);
 }
 
-function drawMenu() {
-  ctx.fillStyle = COLORS.upgradeBg;
-  ctx.fillRect(0, 0, W, H);
+function drawSun() {
+  const sx = W / 2 - cam.x * cam.zoom;
+  const sy = H / 2 - cam.y * cam.zoom;
+  const sr = SUN_RADIUS * cam.zoom;
+  const t = Date.now() * 0.001;
+
+  for (let i = 5; i >= 0; i--) {
+    const r = sr + (i * 15 + Math.sin(t + i) * 5) * cam.zoom;
+    const alpha = 0.03 - i * 0.004;
+    ctx.fillStyle = `rgba(255,200,50,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.save();
-  const t = Date.now() * 0.002;
-  ctx.shadowColor = 'rgba(74,158,255,0.6)';
-  ctx.shadowBlur = 30 + Math.sin(t) * 10;
-  ctx.fillStyle = COLORS.cannonBody;
-  ctx.font = 'bold 36px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('BALL BLAST', W / 2, 180);
+  ctx.shadowColor = 'rgba(255,200,50,0.8)';
+  ctx.shadowBlur = 40 * cam.zoom;
+
+  const sunGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+  sunGrad.addColorStop(0, '#fff8e0');
+  sunGrad.addColorStop(0.3, '#ffdd44');
+  sunGrad.addColorStop(0.7, '#ffaa00');
+  sunGrad.addColorStop(1, '#ff6600');
+  ctx.fillStyle = sunGrad;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.shadowBlur = 0;
+
+  for (let i = 0; i < 8; i++) {
+    const flareAngle = t * 0.3 + (i * Math.PI / 4);
+    const flareLen = sr * (1.3 + Math.sin(t * 2 + i * 1.5) * 0.4);
+    const fx = sx + Math.cos(flareAngle) * flareLen;
+    const fy = sy + Math.sin(flareAngle) * flareLen;
+    const flareGrad = ctx.createRadialGradient(fx, fy, 0, fx, fy, sr * 0.4);
+    flareGrad.addColorStop(0, 'rgba(255,200,50,0.15)');
+    flareGrad.addColorStop(1, 'rgba(255,150,0,0)');
+    ctx.fillStyle = flareGrad;
+    ctx.beginPath();
+    ctx.arc(fx, fy, sr * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 
-  ctx.fillStyle = '#aaa';
-  ctx.font = '16px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('Cannon Shooter', W / 2, 220);
-
-  const btnW = 200;
-  const btnH = 55;
-  const btnY = 320;
-  const btnHover = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-                   mouseY > btnY && mouseY < btnY + btnH;
-
-  ctx.fillStyle = btnHover ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - btnW / 2, btnY, btnW, btnH, 12);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 20px Arial';
-  ctx.fillText('PLAY', W / 2, btnY + 35);
-
-  ctx.fillStyle = '#666';
-  ctx.font = '13px Arial';
-  ctx.fillText('Move mouse/touch to aim', W / 2, 450);
-  ctx.fillText('Cannon shoots automatically', W / 2, 475);
-  ctx.fillText('Destroy balls, earn coins, upgrade!', W / 2, 500);
-
-  if (totalBallsDestroyed > 0) {
-    ctx.fillStyle = '#888';
-    ctx.font = '14px Arial';
-    ctx.fillText(`Total destroyed: ${totalBallsDestroyed}`, W / 2, 560);
+  if (showLabels) {
+    ctx.fillStyle = 'rgba(255,220,100,0.6)';
+    ctx.font = `${Math.max(10, 11 * cam.zoom)}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.fillText('Sun', sx, sy + sr + 14 * cam.zoom);
   }
 }
 
-function drawGameOver() {
-  ctx.fillStyle = 'rgba(15,15,35,0.85)';
+function drawStars() {
+  const t = Date.now() * 0.001;
+  for (const star of stars) {
+    const sx = (star.x - cam.x * 0.1) * cam.zoom + W / 2;
+    const sy = (star.y - cam.y * 0.1) * cam.zoom + H / 2;
+    if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+
+    const twinkle = 0.5 + Math.sin(t * star.twinkleSpeed * 60 + star.twinkleOffset) * 0.5;
+    const alpha = star.brightness * (0.3 + twinkle * 0.7);
+
+    ctx.fillStyle = `rgba(200,220,255,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, star.r * cam.zoom, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawAsteroids() {
+  const t = Date.now() * 0.001;
+  for (const ast of asteroids) {
+    const angle = ast.angle + t * ast.speed * 0.0005 * speed * (paused ? 0 : 1);
+    const a = ast.dist;
+    const eccentricity = 0.1;
+    const b = a * Math.sqrt(1 - eccentricity * eccentricity);
+    const wx = Math.cos(angle) * a;
+    const wy = Math.sin(angle) * b;
+    const sx = (wx - cam.x) * cam.zoom + W / 2;
+    const sy = (wy - cam.y) * cam.zoom + H / 2;
+
+    if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+
+    ctx.fillStyle = `rgba(150,140,130,${ast.brightness})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, ast.size * cam.zoom, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawTrail(planet) {
+  if (!showOrbits || planet.trail.length < 2) return;
+
+  ctx.beginPath();
+  const startIdx = Math.max(0, planet.trail.length - TRAIL_LENGTH);
+  for (let i = startIdx; i < planet.trail.length; i++) {
+    const p = planet.trail[i];
+    const sx = (p.x - cam.x) * cam.zoom + W / 2;
+    const sy = (p.y - cam.y) * cam.zoom + H / 2;
+    if (i === startIdx) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.strokeStyle = planet.color;
+  ctx.globalAlpha = 0.3;
+  ctx.lineWidth = 2 * cam.zoom;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function worldToScreen(wx, wy) {
+  return {
+    x: (wx - cam.x) * cam.zoom + W / 2,
+    y: (wy - cam.y) * cam.zoom + H / 2
+  };
+}
+
+function screenToWorld(sx, sy) {
+  return {
+    x: (sx - W / 2) / cam.zoom + cam.x,
+    y: (sy - H / 2) / cam.zoom + cam.y
+  };
+}
+
+function updateInfoPanel() {
+  const panel = document.getElementById('info-panel');
+  if (!selectedPlanet) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  const p = selectedPlanet;
+  document.getElementById('info-name').textContent = p.name;
+  document.getElementById('info-name').style.color = p.color;
+  document.getElementById('info-type').textContent = p.type;
+  document.getElementById('info-radius').textContent = p.radius + ' units';
+  document.getElementById('info-dist').textContent = Math.round(p.dist) + ' AU';
+  document.getElementById('info-speed').textContent = (p.baseSpeed * speed).toFixed(1) + ' km/s';
+  const period = ((Math.PI * 2 * p.dist) / (p.baseSpeed * 0.001)).toFixed(0);
+  document.getElementById('info-period').textContent = period + ' days';
+  document.getElementById('info-angle').textContent = ((p.angle * 180 / Math.PI) % 360).toFixed(1) + '°';
+}
+
+function animate() {
+  ctx.fillStyle = '#050510';
   ctx.fillRect(0, 0, W, H);
 
-  ctx.fillStyle = '#f44336';
-  ctx.font = 'bold 36px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('GAME OVER', W / 2, H / 2 - 80);
+  drawStars();
+  drawAsteroids();
 
-  ctx.fillStyle = COLORS.text;
-  ctx.font = '18px Arial';
-  ctx.fillText(`Score: ${score}`, W / 2, H / 2 - 30);
-  ctx.fillText(`Level: ${level}`, W / 2, H / 2);
-  ctx.fillStyle = COLORS.coin;
-  ctx.fillText(`Coins: $${coins}`, W / 2, H / 2 + 30);
+  for (const planet of planets) {
+    drawTrail(planet);
+    planet.update();
+  }
 
-  const btnW = 200;
-  const btnH = 50;
-  const btnY = H / 2 + 70;
-  const btnHover = mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-                   mouseY > btnY && mouseY < btnY + btnH;
+  drawSun();
 
-  ctx.fillStyle = btnHover ? COLORS.upgradeBtnHover : COLORS.upgradeBtn;
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - btnW / 2, btnY, btnW, btnH, 12);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 18px Arial';
-  ctx.fillText('RESTART', W / 2, btnY + 32);
+  for (const planet of planets) {
+    planet.draw();
+  }
+
+  updateInfoPanel();
+  requestAnimationFrame(animate);
 }
 
-function update() {
-  if (gameState !== 'playing') return;
-
-  if (keys['ArrowLeft'] || keys['a'] || keys['A']) cannon.x -= cannon.speed;
-  if (keys['ArrowRight'] || keys['d'] || keys['D']) cannon.x += cannon.speed;
-  if (touchX !== null) {
-    const dx = touchX - cannon.x;
-    if (Math.abs(dx) > 3) cannon.x += Math.sign(dx) * cannon.speed;
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 2 || e.button === 1) {
+    isPanning = true;
+    panStart = { x: e.clientX, y: e.clientY };
+    panCamStart = { x: cam.x, y: cam.y };
+    e.preventDefault();
+    return;
   }
 
-  cannon.x = Math.max(cannon.w / 2, Math.min(W - cannon.w / 2, cannon.x));
-
-  cannon.shootTimer++;
-  if (cannon.shootTimer >= cannon.shootRate) {
-    cannon.shootTimer = 0;
-    shoot();
-  }
-
-  spawnTimer++;
-  if (spawnTimer >= spawnInterval) {
-    spawnTimer = 0;
-    const count = 1 + Math.floor(level / 3);
-    for (let i = 0; i < count; i++) {
-      setTimeout(() => spawnBall(), i * 200);
+  const world = screenToWorld(e.clientX, e.clientY);
+  for (const planet of planets) {
+    if (planet.containsPoint(world.x, world.y)) {
+      draggingPlanet = planet;
+      dragStart = { x: world.x, y: world.y };
+      selectedPlanet = planet;
+      return;
     }
   }
-
-  bullets.forEach(b => b.update());
-  balls.forEach(b => b.update());
-  particles.forEach(p => p.update());
-  coins_list.forEach(c => c.update());
-  floatingTexts.forEach(f => f.update());
-
-  bullets = bullets.filter(b => b.alive);
-  balls = balls.filter(b => b.alive);
-  particles = particles.filter(p => p.alive);
-  coins_list = coins_list.filter(c => c.alive);
-  floatingTexts = floatingTexts.filter(f => f.alive);
-
-  checkCollisions();
-
-  if (shakeTimer > 0) shakeTimer--;
-}
-
-function render() {
-  ctx.save();
-
-  if (shakeTimer > 0) {
-    const sx = (Math.random() - 0.5) * shakeIntensity;
-    const sy = (Math.random() - 0.5) * shakeIntensity;
-    ctx.translate(sx, sy);
-  }
-
-  if (gameState === 'menu') {
-    drawMenu();
-  } else if (gameState === 'playing' || gameState === 'gameover') {
-    drawBackground();
-    drawGround();
-    balls.forEach(b => b.draw());
-    coins_list.forEach(c => c.draw());
-    particles.forEach(p => p.draw());
-    bullets.forEach(b => b.draw());
-    drawCannon();
-    floatingTexts.forEach(f => f.draw());
-    drawUI();
-    if (gameState === 'gameover') drawGameOver();
-  } else if (gameState === 'shop') {
-    drawUpgradePanel();
-  }
-
-  ctx.restore();
-}
-
-function gameLoop() {
-  update();
-  render();
-  requestAnimationFrame(gameLoop);
-}
-
-function resetGame() {
-  cannon.x = W / 2;
-  cannon.upgrades = { power: 0, speed: 0, bullets: 0, multishot: 0 };
-  cannon.bulletPower = 1;
-  cannon.shootRate = 18;
-  cannon.bulletCount = 1;
-  cannon.bulletSpeed = 8;
-  bullets = [];
-  balls = [];
-  particles = [];
-  coins_list = [];
-  floatingTexts = [];
-  spawnTimer = 0;
-  spawnInterval = 120;
-  score = 0;
-  level = 1;
-  levelUpScore = 20;
-}
-
-function applyUpgrades() {
-  cannon.bulletPower = 1 + cannon.upgrades.power;
-  cannon.shootRate = Math.max(4, 18 - cannon.upgrades.speed * 2);
-  cannon.bulletCount = 1 + cannon.upgrades.bullets;
-  cannon.bulletSpeed = 8 + cannon.upgrades.power * 0.5;
-}
-
-let mouseY = 0;
-
-canvas.addEventListener('mousemove', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = W / rect.width;
-  const scaleY = H / rect.height;
-  mouseX = (e.clientX - rect.left) * scaleX;
-  mouseY = (e.clientY - rect.top) * scaleY;
+  selectedPlanet = null;
 });
 
-canvas.addEventListener('touchstart', (e) => {
+canvas.addEventListener('mousemove', (e) => {
+  if (isPanning && panStart) {
+    const dx = (e.clientX - panStart.x) / cam.zoom;
+    const dy = (e.clientY - panStart.y) / cam.zoom;
+    cam.x = panCamStart.x - dx;
+    cam.y = panCamStart.y - dy;
+  }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+  if (isPanning) {
+    isPanning = false;
+    panStart = null;
+    panCamStart = null;
+    return;
+  }
+  if (draggingPlanet && dragStart) {
+    const world = screenToWorld(e.clientX, e.clientY);
+    const dx = (world.x - draggingPlanet.x) * 0.002;
+    const dy = (world.y - draggingPlanet.y) * 0.002;
+    draggingPlanet.baseSpeed += dx + dy;
+    draggingPlanet.baseSpeed = Math.max(0.1, Math.min(20, draggingPlanet.baseSpeed));
+    draggingPlanet = null;
+    dragStart = null;
+  }
+});
+
+canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = W / rect.width;
-  const touch = e.touches[0];
-  mouseX = (touch.clientX - rect.left) * scaleX;
-  mouseY = (touch.clientY - rect.top) * (H / rect.height);
-  touchX = mouseX;
-  handleClick();
+  const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+  const oldZoom = cam.zoom;
+  cam.zoom *= zoomFactor;
+  cam.zoom = Math.max(0.15, Math.min(5, cam.zoom));
+
+  const wx = (e.clientX - W / 2) / oldZoom + cam.x;
+  const wy = (e.clientY - H / 2) / oldZoom + cam.y;
+  cam.x = wx - (e.clientX - W / 2) / cam.zoom;
+  cam.y = wy - (e.clientY - H / 2) / cam.zoom;
+}, { passive: false });
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+document.getElementById('btn-pause').addEventListener('click', () => {
+  paused = !paused;
+  document.getElementById('btn-pause').textContent = paused ? '▶' : '⏸';
+  document.getElementById('btn-pause').classList.toggle('active', paused);
+});
+
+document.getElementById('btn-slower').addEventListener('click', () => {
+  speed = Math.max(0.1, speed - 0.25);
+  document.getElementById('speed-display').textContent = speed.toFixed(1) + '×';
+});
+
+document.getElementById('btn-faster').addEventListener('click', () => {
+  speed = Math.min(10, speed + 0.25);
+  document.getElementById('speed-display').textContent = speed.toFixed(1) + '×';
+});
+
+document.getElementById('btn-zoom-in').addEventListener('click', () => {
+  cam.zoom = Math.min(5, cam.zoom * 1.3);
+});
+
+document.getElementById('btn-zoom-out').addEventListener('click', () => {
+  cam.zoom = Math.max(0.15, cam.zoom / 1.3);
+});
+
+document.getElementById('btn-reset-view').addEventListener('click', () => {
+  cam.x = 0;
+  cam.y = 0;
+  cam.zoom = 1;
+});
+
+document.getElementById('chk-labels').addEventListener('change', (e) => {
+  showLabels = e.target.checked;
+});
+
+document.getElementById('chk-orbits').addEventListener('change', (e) => {
+  showOrbits = e.target.checked;
+});
+
+document.getElementById('info-close').addEventListener('click', () => {
+  selectedPlanet = null;
+});
+
+document.getElementById('btn-add-planet').addEventListener('click', () => {
+  document.getElementById('add-planet-modal').style.display = 'block';
+  document.getElementById('modal-overlay').style.display = 'block';
+});
+
+document.getElementById('btn-modal-cancel').addEventListener('click', closeModal);
+document.getElementById('modal-overlay').addEventListener('click', closeModal);
+
+function closeModal() {
+  document.getElementById('add-planet-modal').style.display = 'none';
+  document.getElementById('modal-overlay').style.display = 'none';
+}
+
+document.getElementById('btn-modal-create').addEventListener('click', () => {
+  const name = document.getElementById('inp-name').value || 'Planet X';
+  const radius = parseInt(document.getElementById('inp-size').value);
+  const dist = parseInt(document.getElementById('inp-dist').value);
+  const spd = parseInt(document.getElementById('inp-speed').value);
+  const color = document.getElementById('inp-color').value;
+
+  const planet = new Planet({
+    name: name,
+    radius: radius,
+    dist: dist,
+    speed: spd,
+    color: color,
+    glow: color + '44',
+    type: 'Custom'
+  }, true);
+
+  planets.push(planet);
+  closeModal();
+});
+
+let touchStartDist = null;
+let touchStartZoom = null;
+
+canvas.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    touchStartDist = Math.sqrt(dx * dx + dy * dy);
+    touchStartZoom = cam.zoom;
+    e.preventDefault();
+    return;
+  }
+
+  if (e.touches.length === 1) {
+    const world = screenToWorld(e.touches[0].clientX, e.touches[0].clientY);
+    for (const planet of planets) {
+      if (planet.containsPoint(world.x, world.y)) {
+        selectedPlanet = planet;
+        draggingPlanet = planet;
+        dragStart = { x: world.x, y: world.y };
+        return;
+      }
+    }
+    isPanning = true;
+    panStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    panCamStart = { x: cam.x, y: cam.y };
+  }
 }, { passive: false });
 
 canvas.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = W / rect.width;
-  const touch = e.touches[0];
-  mouseX = (touch.clientX - rect.left) * scaleX;
-  mouseY = (touch.clientY - rect.top) * (H / rect.height);
-  touchX = mouseX;
+  if (e.touches.length === 2 && touchStartDist) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    cam.zoom = Math.max(0.15, Math.min(5, touchStartZoom * (dist / touchStartDist)));
+    e.preventDefault();
+    return;
+  }
+
+  if (e.touches.length === 1) {
+    if (isPanning && panStart) {
+      const dx = (e.touches[0].clientX - panStart.x) / cam.zoom;
+      const dy = (e.touches[0].clientY - panStart.y) / cam.zoom;
+      cam.x = panCamStart.x - dx;
+      cam.y = panCamStart.y - dy;
+    }
+    e.preventDefault();
+  }
 }, { passive: false });
 
-canvas.addEventListener('touchend', () => {
-  touchX = null;
-});
-
-canvas.addEventListener('click', handleClick);
-
-function handleClick() {
-  const btnW = 200;
-  if (gameState === 'menu') {
-    const btnY = 320;
-    if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-        mouseY > btnY && mouseY < btnY + 55) {
-      gameState = 'playing';
-      resetGame();
-    }
-  } else if (gameState === 'gameover') {
-    const btnY = H / 2 + 70;
-    if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-        mouseY > btnY && mouseY < btnY + 50) {
-      gameState = 'playing';
-      resetGame();
-    }
-  } else if (gameState === 'shop') {
-    const upgrades = ['power', 'speed', 'bullets', 'multishot'];
-    const btnW = 340;
-    const btnH = 65;
-    const startY = 110;
-
-    for (let i = 0; i < upgrades.length; i++) {
-      const y = startY + i * 80;
-      if (mouseX > W / 2 - btnW / 2 && mouseX < W / 2 + btnW / 2 &&
-          mouseY > y && mouseY < y + btnH) {
-        const key = upgrades[i];
-        const currentLv = cannon.upgrades[key];
-        const costs = upgradeCosts[key];
-        const cost = currentLv < costs.length ? costs[currentLv] : null;
-        if (cost !== null && coins >= cost && currentLv < upgradeMax[key]) {
-          coins -= cost;
-          cannon.upgrades[key]++;
-          applyUpgrades();
-          addFloatingText('UPGRADED!', W / 2, y + 30, '#4caf50');
-        }
-        break;
-      }
-    }
-
-    const backY = startY + 4 * 80 + 20;
-    if (mouseX > W / 2 - 80 && mouseX < W / 2 + 80 &&
-        mouseY > backY && mouseY < backY + 45) {
-      gameState = 'playing';
-    }
+canvas.addEventListener('touchend', (e) => {
+  if (e.touches.length < 2) {
+    touchStartDist = null;
+    touchStartZoom = null;
   }
-}
-
-document.addEventListener('keydown', (e) => {
-  keys[e.key] = true;
-  if (e.key === 'Escape') {
-    if (gameState === 'playing') gameState = 'shop';
-    else if (gameState === 'shop') gameState = 'playing';
-  }
-  if (e.key === ' ' && gameState === 'menu') {
-    gameState = 'playing';
-    resetGame();
+  if (e.touches.length === 0) {
+    isPanning = false;
+    panStart = null;
+    panCamStart = null;
+    draggingPlanet = null;
+    dragStart = null;
   }
 });
 
-document.addEventListener('keyup', (e) => {
-  keys[e.key] = false;
-});
-
-canvas.style.width = '420px';
-canvas.style.height = '700px';
-if (window.innerWidth < 440) {
-  const scale = (window.innerWidth - 20) / 420;
-  canvas.style.width = (420 * scale) + 'px';
-  canvas.style.height = (700 * scale) + 'px';
-}
-
-gameLoop();
+animate();
 </script>
 </body>
 </html>
